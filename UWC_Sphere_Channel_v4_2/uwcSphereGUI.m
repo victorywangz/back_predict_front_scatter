@@ -169,7 +169,7 @@ layout = page(caseTab,{28,'1x','1x',165},2);
 caseInfo = uilabel(layout,'FontName',font,'FontColor',muted,'WordWrap','on');
 caseInfo.Layout.Column = [1 2];
 axGeometry = plotAxes(layout,2,1);
-axDisks = plotAxes(layout,2,2);
+axFresnel3D = plotAxes(layout,2,2);
 axCases = plotAxes(layout,3,[1 2]);
 caseTable = uitable(layout,'FontName',font,'RowName',[],'ColumnName', ...
     {'工况','z (m)','覆盖 %','视线','散射角 °','散射峰 F1','散射谷 F1','总场谷 F1','总谷移频 P95'}, ...
@@ -185,7 +185,7 @@ optInfo.Layout.Row = 3;
 optInfo.Layout.Column = [1 2];
 
 panels = {axForward,axBack,axComb,axRxFar,axScatterMatch,axChannelMatch,axChannel,axDelay, ...
-    axImpulse,axCover,axTx,axRx,axWave,axGeometry,axDisks,axCases,axOptF,axOptB,axOptZoom};
+    axImpulse,axCover,axTx,axRx,axWave,axGeometry,axFresnel3D,axCases,axOptF,axOptB,axOptZoom};
 setappdata(fig,'SpectrumAxes',panels);
 setappdata(fig,'ParameterFields',fields);
 updateCaseGuide();
@@ -495,7 +495,7 @@ runSimulation();
         showLegend(axWave,{'自由场基准','总场接收'});
         labels(axWave,'复基带波形的实部','相对时间 (ms)','幅值');
 
-        drawGeometry(g,p.model);
+        drawGeometry(g,p);
         caseInfo.Text = sprintf('Rtr = %.3f m     Rt = %.3f m     Rr = %.3f m     Rt+Rr−Rtr = %.4f m     rF(fc) = %.3f m', ...
             g.Rtr,g.Rt,g.Rr,g.excessTime*p.waterSpeed,g.r0);
         levels = [d.links.insertionDB];
@@ -637,14 +637,14 @@ runSimulation();
             round(m.medianErrorHz,1),round(m.shiftP95F1,3)};
     end
 
-    function drawGeometry(g,modelName)
+    function drawGeometry(g,p)
         ang = linspace(0,2*pi,240);
         hold(axGeometry,'on');
         plot(axGeometry,[-g.Rtr/2,g.Rtr/2],[0,0],'--','Color',muted);
         plot(axGeometry,[-g.Rtr/2,g.x,g.Rtr/2],[0,g.z,0],':','Color',blue,'LineWidth',1.1);
         patch(axGeometry,g.x+g.a*cos(ang),g.z+g.a*sin(ang),blue, ...
             'FaceAlpha',0.18,'EdgeColor',blue,'LineWidth',1.5);
-        if string(modelName) == "elastic"
+        if string(p.model) == "elastic"
             patch(axGeometry,g.x+g.b*cos(ang),g.z+g.b*sin(ang),[1 1 1],'EdgeColor',blue);
         end
         plot(axGeometry,[-g.Rtr/2,g.Rtr/2],[0,0],'o','Color',ink,'MarkerFaceColor',ink);
@@ -653,28 +653,57 @@ runSimulation();
         text(axGeometry,g.Rtr/2,0,'  Rx','FontName',font,'VerticalAlignment','bottom');
         hold(axGeometry,'off');
         axis(axGeometry,'equal');
-        labels(axGeometry,'Tx–球心–Rx 纵剖面','沿程 x (m)','垂向 z (m)');
-        hold(axDisks,'on');
-        patch(axDisks,g.r0*cos(ang),g.r0*sin(ang),green,'FaceAlpha',0.25, ...
-            'EdgeColor',green,'LineWidth',curveWidth,'DisplayName','第一菲涅耳区');
-        if g.cylinder
-            edge = 1.25*max(g.r0,g.a);
-            px = edge*[-1 1 1 -1];
-            pz = g.z+g.a*[-1 -1 1 1];
-            projection = '柱体投影带';
-        else
-            px = g.a*cos(ang);
-            pz = g.z+g.a*sin(ang);
-            projection = '球体投影';
+        labels(axGeometry,'Tx–目标中心–Rx 纵剖面','沿程 x (m)','垂向 z (m)');
+        drawFresnel3D(g,p.waterSpeed,ang);
+    end
+
+    function drawFresnel3D(g,c,ang)
+        ax = axFresnel3D;
+        focus = g.Rtr/2;
+        delta = c/(4*g.f0);
+        major = focus+delta;
+        minor = sqrt(delta*(2*focus+delta));
+        [X,Y,Z] = sphere(48);
+        hold(ax,'on');
+        surf(ax,major*X,minor*Y,minor*Z,'FaceColor',green,'EdgeColor','none', ...
+            'FaceAlpha',0.16,'HandleVisibility','off','Tag','fresnelEllipsoid');
+        % Meridians retain the ellipsoid outline when the view is rotated.
+        for angle = [0 45 90 135]
+            plot3(ax,major*cos(ang),minor*sind(angle)*sin(ang),minor*cosd(angle)*sin(ang), ...
+                'Color',green,'LineWidth',0.9,'HandleVisibility','off');
         end
-        patch(axDisks,px,pz,blue,'FaceAlpha',0.28, ...
-            'EdgeColor',blue,'LineWidth',curveWidth,'DisplayName',projection);
-        plot(axDisks,0,0,'+','Color',ink,'HandleVisibility','off');
-        hold(axDisks,'off');
-        axis(axDisks,'equal');
-        showLegend(axDisks);
-        labels(axDisks,sprintf('%s · %.1f%% @ %.2f kHz',g.state,100*g.coverage0,g.f0/1000), ...
-            '横向 (m)','垂向 z (m)');
+        if g.cylinder
+            extent = 1.5*max(minor,g.a);
+            [cx,cy] = meshgrid(g.x+g.a*cos(ang),[-extent extent]);
+            cz = repmat(g.z+g.a*sin(ang),2,1);
+            targetName = '无限长柱体（局部显示）';
+        else
+            cx = g.x+g.a*X;
+            cy = g.a*Y;
+            cz = g.z+g.a*Z;
+            targetName = '球体外表面';
+        end
+        surf(ax,cx,cy,cz,'FaceColor',blue,'EdgeColor','none','FaceAlpha',0.36, ...
+            'HandleVisibility','off');
+        plot3(ax,g.x+zeros(size(ang)),g.r0*cos(ang),g.r0*sin(ang), ...
+            '--','Color',amber,'LineWidth',1.8,'Tag','coverageSection','HandleVisibility','off');
+        plot3(ax,[-focus focus],[0 0],[0 0],':o','Color',ink, ...
+            'MarkerFaceColor',ink,'LineWidth',1.3,'HandleVisibility','off');
+        text(ax,-focus,0,0,' Tx','FontName',font,'VerticalAlignment','bottom');
+        text(ax,focus,0,0,' Rx','FontName',font,'VerticalAlignment','bottom');
+        plot3(ax,g.x,0,g.z,'+','Color',blue,'MarkerSize',8,'HandleVisibility','off');
+        plot3(ax,NaN,NaN,NaN,'-','Color',green,'LineWidth',2,'DisplayName','第一菲涅耳椭球');
+        plot3(ax,NaN,NaN,NaN,'-','Color',blue,'LineWidth',2,'DisplayName',targetName);
+        plot3(ax,NaN,NaN,NaN,'--','Color',amber,'LineWidth',2,'DisplayName','覆盖率截面（近轴）');
+        hold(ax,'off');
+        axis(ax,'equal');
+        axis(ax,'padded');
+        view(ax,32,22);
+        ax.Interactions = rotateInteraction;
+        showLegend(ax);
+        labels(ax,sprintf('中心频率 %.2f kHz · 截面覆盖 %.1f%%',g.f0/1000,100*g.coverage0), ...
+            '沿程 x (m)','横向 y (m)');
+        zlabel(ax,'垂向 z (m)');
     end
 
     function exportResults(~,~)
