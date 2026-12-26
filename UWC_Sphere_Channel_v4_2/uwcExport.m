@@ -71,11 +71,18 @@ waveforms = table(w.t,real(w.x),imag(w.x),real(w.y),imag(w.y), ...
     'TotalCIR_I','TotalCIR_Q','FreeCIR_I','FreeCIR_Q','ScatteredCIR_I','ScatteredCIR_Q'});
 writetable(waveforms,fullfile(folder,'waveforms.csv'),'Encoding','UTF-8');
 
+if isfield(result,'angleSpectrum')
+    s = result.angleSpectrum;
+    angleSpectrum = table(s.frequency,repmat(s.theta,size(s.frequency)),s.txPSD,s.rxPSD, ...
+        'VariableNames',{'Frequency_Hz','ScatteringAngle_deg','ReferenceTx_PSD','ScatteredRx_PSD'});
+    writetable(angleSpectrum,fullfile(folder,'angle_lfm_psd.csv'),'Encoding','UTF-8');
+end
+
 names = ["far_field_forward","far_field_back","comb_detection","far_field_rx", ...
     "back_to_rx_scattering","back_to_rx_channel", ...
     "channel_spectrum","group_delay","impulse_response","fresnel_coverage","tx_spectrogram", ...
     "rx_spectrogram","waveforms","link_geometry","fresnel_3d","case_comparison", ...
-    "optical_forward","optical_back","marston_figure2"];
+    "optical_forward","optical_back","marston_figure2","angle_lfm_psd"];
 for j = 1:numel(axesList)
     exportgraphics(axesList{j},fullfile(folder,names(j)+".png"),'Resolution',160);
 end

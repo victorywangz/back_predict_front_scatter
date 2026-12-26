@@ -5,7 +5,7 @@ if nargin == 0
 end
 folder = fileparts(mfilename('fullpath'));
 helpers = {'uwcDefaults','uwcGeometry','uwcSimulate','uwcComb', ...
-    'uwcCompareComb','uwcWaveform','uwcExport'};
+    'uwcCompareComb','uwcWaveform','uwcAngleSpectrum','uwcExport'};
 missing = helpers(~cellfun(@(name) isfile(fullfile(folder,[name '.m'])),helpers));
 if ~isempty(missing)
     error('uwc:MissingFiles','工程文件不完整，缺少 %s。请完整解压 ZIP 后运行 startUwcGUI.m。', ...
@@ -137,6 +137,7 @@ scatterTab = uitab(tabgroup,'Title','前后向频谱');
 matchTab = uitab(tabgroup,'Title','梳齿匹配');
 channelTab = uitab(tabgroup,'Title','接收信道');
 waveTab = uitab(tabgroup,'Title','时频 / 波形');
+angleTab = uitab(tabgroup,'Title','角度 / LFM 散射谱');
 caseTab = uitab(tabgroup,'Title','遮挡工况对照');
 optTab = uitab(tabgroup,'Title','Marston 基准 / 光学定理','Tag','marstonTab');
 
@@ -184,8 +185,16 @@ optInfo = uilabel(layout,'FontName',font,'FontColor',muted,'WordWrap','on');
 optInfo.Layout.Row = 3;
 optInfo.Layout.Column = [1 2];
 
+layout = page(angleTab,{29,49,'1x'},1);
+angleInfo = uilabel(layout,'FontName',font,'FontColor',muted);
+angleSlider = uislider(layout,'Limits',[0 90],'MajorTicks',0:15:90, ...
+    'Tag','scatterAngleSlider','Enable','off','ValueChangingFcn',@angleChanged, ...
+    'ValueChangedFcn',@angleChanged);
+axAngle = plotAxes(layout,3,1);
+angleLines = [];
+
 panels = {axForward,axBack,axComb,axRxFar,axScatterMatch,axChannelMatch,axChannel,axDelay, ...
-    axImpulse,axCover,axTx,axRx,axWave,axGeometry,axFresnel3D,axCases,axOptF,axOptB,axOptZoom};
+    axImpulse,axCover,axTx,axRx,axWave,axGeometry,axFresnel3D,axCases,axOptF,axOptB,axOptZoom,axAngle};
 setappdata(fig,'SpectrumAxes',panels);
 setappdata(fig,'ParameterFields',fields);
 updateCaseGuide();
@@ -268,6 +277,7 @@ runSimulation();
     function pending(~,~)
         status.Text = '参数已修改。运行仿真后更新结果。';
         exportBtn.Enable = 'off';
+        angleSlider.Enable = 'off';
     end
 
     function resetDefaults(~,~)
@@ -391,6 +401,8 @@ runSimulation();
             data.caseNames = names;
             render(data);
             last = data;
+            refreshAngle(angleSlider.Value);
+            angleSlider.Enable = 'on';
             setappdata(fig,'SimulationResult',data);
             setappdata(fig,'SimulationError',[]);
             exportBtn.Enable = 'on';
@@ -423,6 +435,10 @@ runSimulation();
             grid(panels{k},'on');
             hold(panels{k},'on');
         end
+        angleLines = [plot(axAngle,NaN,NaN,'Color',blue,'LineWidth',curveWidth), ...
+            plot(axAngle,NaN,NaN,'--','Color',muted,'LineWidth',1.2)];
+        showLegend(axAngle,{'Rx 散射 LFM','发射 LFM 参考'});
+        labels(axAngle,'有限距离散射分量 · LFM 功率谱密度','频率 (kHz)','相对功率谱密度 (dB/Hz)');
         f = d.frequency/1000;
         p = d.parameters;
         q = d.links(1);
@@ -704,6 +720,28 @@ runSimulation();
         labels(ax,sprintf('中心频率 %.2f kHz · 截面覆盖 %.1f%%',g.f0/1000,100*g.coverage0), ...
             '沿程 x (m)','横向 y (m)');
         zlabel(ax,'垂向 z (m)');
+    end
+
+    function angleChanged(~,event)
+        refreshAngle(event.Value);
+    end
+
+    function refreshAngle(theta)
+        s = uwcAngleSpectrum(last,theta);
+        last.angleSpectrum = s;
+        g = last.links(1).geometry;
+        angleInfo.Text = sprintf('散射角 %.1f°    Rt %.3f m    Rr %.3f m    Tx–Rx %.3f m', ...
+            theta,g.Rt,g.Rr,s.range);
+        frequency = s.frequency/1e3;
+        angleLines(1).XData = frequency;
+        peak = 10*log10(max(max(s.txPSD),realmin));
+        floorPSD = max(s.txPSD)*1e-8+realmin;
+        rxLevel = 10*log10(max(s.rxPSD,floorPSD));
+        angleLines(1).YData = rxLevel;
+        angleLines(2).XData = frequency;
+        angleLines(2).YData = 10*log10(max(s.txPSD,floorPSD));
+        xlim(axAngle,[frequency(1),frequency(end)]);
+        ylim(axAngle,[peak-80,max(peak+5,max(rxLevel)+3)]);
     end
 
     function exportResults(~,~)

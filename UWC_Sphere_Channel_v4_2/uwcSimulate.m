@@ -103,6 +103,7 @@ for i = 1:numel(zValues)
     link.compare = [compare{:}];
     if i == 1
         out.links = repmat(link,1,numel(zValues));
+        out.angleTerms = terms.*((-1).^n);
     end
     out.links(i) = link;
 end

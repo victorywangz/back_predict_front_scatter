@@ -33,6 +33,8 @@ inverse = @(z) fftshift(ifft(ifftshift(z)));
 w = struct('t',t,'Fs',Fs,'x',inverse(X.*G),'y',inverse(X.*H), ...
     'h',inverse(H),'h0',inverse(G),'hs',inverse(S),'pulseSeconds',pulseSeconds, ...
     'gateHalfWidth',1/B);
+% Two-sided periodogram of the band-limited transmit pulse, on the baseband grid.
+w.txPSD = abs(X(inBand).*window).^2/(Fs*numel(tPulse));
 gate = abs(t)<=w.gateHalfWidth;
 w.earlyEnergyDB = 10*log10(max(realmin,sum(abs(w.h(gate)).^2))/sum(abs(w.h0(gate)).^2));
 w.earlyFraction = sum(abs(w.h(gate)).^2)/max(realmin,sum(abs(w.h).^2));
